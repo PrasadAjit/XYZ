@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Human Identification in Disaster Conditions</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --card: #111827;
+        --muted: #9ca3af;
+        --text: #e5e7eb;
+        --accent: #22c55e;
+        --accent2: #60a5fa;
+      }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+        background: radial-gradient(1200px 800px at 20% -10%, #1e293b 0%, transparent 60%),
+          radial-gradient(1000px 800px at 100% 10%, #111827 0%, transparent 60%), var(--bg);
+        color: var(--text);
+      }
+      .container {
+        max-width: 1000px;
+        margin: 40px auto;
+        padding: 24px;
+      }
+      .title {
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        margin-bottom: 10px;
+      }
+      .subtitle {
+        color: var(--muted);
+        margin-bottom: 24px;
+      }
+      .card {
+        background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+        border: 1px solid rgba(255,255,255,0.08);
+        border-radius: 14px;
+        padding: 20px;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+      }
+      .row { display: flex; gap: 16px; flex-wrap: wrap; }
+      .col { flex: 1 1 0; min-width: 300px; }
+      .upload {
+        display: flex; gap: 12px; align-items: center; margin-bottom: 14px;
+      }
+      input[type="file"] {
+        padding: 10px; border-radius: 8px; border: 1px dashed rgba(255,255,255,0.25);
+        background: rgba(255,255,255,0.03); color: var(--text);
+      }
+      button {
+        padding: 10px 16px; border: none; border-radius: 8px; cursor: pointer;
+        background: linear-gradient(90deg, var(--accent2), var(--accent)); color: #061014;
+        font-weight: 700;
+      }
+      button:disabled { opacity: 0.6; cursor: not-allowed; }
+      .images { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .images img { width: 100%; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); background: #0b1220; }
+      .stat { color: var(--muted); margin-top: 8px; }
+      .pill { display: inline-block; padding: 4px 8px; border-radius: 999px; background: rgba(96,165,250,0.15); color: #c7d2fe; margin-right: 6px; margin-top: 6px; }
+      .footer { color: var(--muted); margin-top: 18px; font-size: 12px; }
+      .error { color: #fecaca; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="title">Human Identification in Disaster Conditions</div>
+      <div class="subtitle">Upload a disaster scene image to detect and localize humans.</div>
+
+      <div class="card">
+        <div class="upload">
+          <input id="file" type="file" accept="image/*" />
+          <button id="btn" disabled>Detect Humans</button>
+        </div>
+        <div id="status" class="stat">Select an image to begin.</div>
+        <div id="error" class="error"></div>
+      </div>
+
+      <div class="row" style="margin-top: 18px;">
+        <div class="col card">
+          <div style="font-weight:600; margin-bottom: 8px;">Original</div>
+          <img id="img-original" alt="Original image" />
+        </div>
+        <div class="col card">
+          <div style="font-weight:600; margin-bottom: 8px;">Processed</div>
+          <img id="img-processed" alt="Processed image" />
+          <div id="count" class="stat"></div>
+          <div id="confidences"></div>
+        </div>
+      </div>
+
+      <div class="footer">Model: YOLOv8 (Ultralytics). Person class only. Confidence shown per detection.</div>
+    </div>
+
+    <script>
+      const fileInput = document.getElementById('file');
+      const btn = document.getElementById('btn');
+      const statusEl = document.getElementById('status');
+      const errorEl = document.getElementById('error');
+      const imgOriginal = document.getElementById('img-original');
+      const imgProcessed = document.getElementById('img-processed');
+      const countEl = document.getElementById('count');
+      const confEl = document.getElementById('confidences');
+
+      let selectedFile = null;
+
+      fileInput.addEventListener('change', (e) => {
+        selectedFile = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+        btn.disabled = !selectedFile;
+        statusEl.textContent = selectedFile ? `Selected: ${selectedFile.name}` : 'Select an image to begin.';
+        errorEl.textContent = '';
+      });
+
+      btn.addEventListener('click', async () => {
+        if (!selectedFile) return;
+        btn.disabled = true;
+        statusEl.textContent = 'Uploading and running detection...';
+        errorEl.textContent = '';
+        countEl.textContent = '';
+        confEl.innerHTML = '';
+
+        try {
+          const formData = new FormData();
+          formData.append('image', selectedFile);
+          const res = await fetch('/predict', { method: 'POST', body: formData });
+          if (!res.ok) {
+            const msg = await res.text();
+            throw new Error(msg || 'Request failed');
+          }
+          const data = await res.json();
+          if (!data.success) throw new Error('Detection failed');
+
+          imgOriginal.src = data.original_image_url;
+          imgProcessed.src = data.processed_image_url + `?t=${Date.now()}`; // bust cache
+          countEl.textContent = `Detected humans: ${data.count}`;
+
+          confEl.innerHTML = '';
+          (data.detections || []).forEach((d, i) => {
+            const span = document.createElement('span');
+            span.className = 'pill';
+            span.textContent = `#${i+1}: conf ${Number(d.confidence).toFixed(2)}`;
+            confEl.appendChild(span);
+          });
+
+          statusEl.textContent = 'Done.';
+        } catch (err) {
+          errorEl.textContent = err?.message || String(err);
+          statusEl.textContent = 'Error during detection.';
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    </script>
+  </body>
+  </html>
+
+
+
+
+
+
